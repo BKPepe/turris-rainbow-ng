@@ -3,6 +3,8 @@
 
 # UCI configuration helper functions
 
+loadsrc led_activity
+
 # Currently configured brightness level
 brightness() { 
 	if [ "${1:-}" = "fetch" ] || [ -z "${brightness:-}" ]; then
@@ -100,16 +102,21 @@ base_config() {
 			_functions_list "$@"
 		}
 
-		config_load rainbow
-		default_r=255 default_g=255 default_b=255
-		default_mode="auto" default_mode_args=""
-		_uci_rainbow_section "all"
-		default_r="$color_r" default_g="$color_g" default_b="$color_b"
-		default_mode="$mode" default_mode_args="$mode_args"
-		for led in $LEDS; do
-			_uci_rainbow_section "$(echo "$led" | sed 's|-|_|')"
-			echo "$color_r	$color_g	$color_b	$mode${mode_args:+	}$mode_args"
-		done >"$rainbowdir/000-base"
+		# functions.sh keeps the options of a config when it loads the next one,
+		# and a section of the same name would inherit them. The subshell drops
+		# them.
+		(
+			config_load rainbow
+			default_r=255 default_g=255 default_b=255
+			default_mode="auto" default_mode_args=""
+			_uci_rainbow_section "all"
+			default_r="$color_r" default_g="$color_g" default_b="$color_b"
+			default_mode="$mode" default_mode_args="$mode_args"
+			for led in $LEDS; do
+				_uci_rainbow_section "$(echo "$led" | sed 's|-|_|')"
+				echo "$color_r	$color_g	$color_b	$mode${mode_args:+	}$mode_args"
+			done >"$rainbowdir/000-base"
+		)
 
 		config_load system
 		for led in $LEDS; do
@@ -192,14 +199,15 @@ _uci_system_section() {
 				[ "$default" != "1" ] \
 					|| mode="enable"
 				;;
-			time)
+			timer)
 				local on off
 				config_get on "$section" "delayon"
 				config_get off "$section" "delayoff"
-				if [ -n "$on" ] && [ -n "$off" ]; then
-					mode="animate"
-					mode_args="black	$off	black	0	-	$on	-	0"
-				fi
+				mode="activity"
+				# A dash stands for the time that is not set
+				is_uint "$on" || on="-"
+				is_uint "$off" || off="-"
+				mode_args="timer	$on	$off"
 				;;
 			default-on)
 				mode="enable"
@@ -213,17 +221,28 @@ _uci_system_section() {
 				fi
 				;;
 			netdev)
-				local dev
+				local dev netmode what
 				config_get dev "$section" "dev"
-				if [ -n "$dev" ]; then
-					mode="activity"
-					mode_args="netdev-$dev"
-				fi
-				# We ignore mode as rainbow does not support it
-				;;
-			phy*)
-				mode="activity"
-				mode_args="${trigger%${trigger#phy[0-9]}}"
+				config_get netmode "$section" "mode"
+				case "$dev" in
+					""|*[!A-Za-z0-9_.:@-]*)
+						;;
+					*)
+						mode="activity"
+						mode_args="netdev-$dev"
+						# These are attributes of the trigger, for example
+						# link, link_1000, tx or rx
+						for what in $netmode; do
+							case "$what" in
+								*[!a-z0-9_]*)
+									;;
+								*)
+									mode_args="$mode_args	$what"
+									;;
+							esac
+						done
+						;;
+				esac
 				;;
 			usbdev|usbport)
 				mode="activity"
@@ -231,7 +250,18 @@ _uci_system_section() {
 				# We ignore dev as rainbow simply follows all USB devices
 				;;
 			*)
-				warning "Unsupported trigger '$trigger' for: system.$section ($sysfs)"
+				# Any other trigger the kernel has for this LED and that
+				# needs no setup, such as disk-activity or phy0tpt
+				if ! _activity_needs_setup "$trigger" \
+						&& [ -n "$(supported_activities "$led" -xF -e "$trigger")" ]; then
+					mode="activity"
+					mode_args="$trigger"
+				else
+					warning "Unsupported trigger '$trigger' for: system.$section ($sysfs)"
+					# We do not know how to set this one up, so keep the LED
+					# the way /etc/init.d/led configured it.
+					mode="ignore"
+				fi
 				;;
 		esac
 	fi

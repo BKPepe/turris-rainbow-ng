@@ -159,8 +159,11 @@ def parse_arguments():
     parser = argparse.ArgumentParser(
         description="Rainbow Animator. Helper for platforms that do not correctly support pattern trigger on LEDs."
     )
-    parser.add_argument("--ups", "-u", type=int, default=15, help="Set number of updates per-second.")
-    return parser.parse_args()
+    parser.add_argument("--ups", "-u", type=int, default=DEFAULT_UPS, help="Set number of updates per-second.")
+    args = parser.parse_args()
+    if args.ups < 1:
+        parser.error("the number of updates per second has to be at least 1")
+    return args
 
 
 def main():

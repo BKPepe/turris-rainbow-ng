@@ -84,6 +84,9 @@ def reload():
                     i += 1
                     continue  # Not a line rainbow writes
                 base_color[i] = {COLORS[y]: _base_color(base_color, i, COLORS[y], fields[y]) for y in range(3)}
+                if fields[3] != "-":
+                    # A mode replaces the one of the lower levels with all its frames
+                    configuration.pop(i, None)
                 if fields[3] == "animate" and backend.handled(i):
                     frames = []
                     offset = 4
@@ -94,9 +97,6 @@ def reload():
                         offset += 4
                     if frames:
                         configuration[i] = frames
-                elif i in configuration and fields[3] != "-":
-                    # Some different configuration so make sure that we ignore the previous one
-                    del configuration[i]
                 i += 1
     # Note: We have to collect base color from all levels first before we assign it as some higher level might change it
     # without updating mode.

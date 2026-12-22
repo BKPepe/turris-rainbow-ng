@@ -7,6 +7,7 @@ test:
 		echo "$$test"; \
 		bash "$$test" || exit 1; \
 	done
+	python3 animator/animator.test.py
 
 install: rainbow-install button-sync-install animator-install
 
